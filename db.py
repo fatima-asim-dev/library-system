@@ -30,12 +30,21 @@ def update_copies(conn, book_id, copies):
 
 
 def delete_book(conn, book_id):
-    with conn.cursor() as cur:
-        cur.execute(
-            "DELETE FROM books WHERE book_id = %s;",
-            (book_id,)
-        )
-        conn.commit()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM books WHERE book_id = %s;",
+                (book_id,)
+            )
+            if cur.rowcount == 0:
+                print("Book not found.")
+                return
+            conn.commit()
+            print("Book deleted successfully.")
+    except psycopg.errors.ForeignKeyViolation:
+        conn.rollback()
+        print("Can't delete this book as it is borrowed by some member.")
+
 
 
 def get_members(conn):
@@ -89,7 +98,7 @@ def delete_member(conn, member_id):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "DELETE FROM members WHERE member_id = %s";,
+                "DELETE FROM members WHERE member_id = %s;",
                 (member_id,)
             )
             if cur.rowcount == 0:
@@ -111,7 +120,7 @@ def main():
         #     conn, "The Alchemist", "Paulo Coelho", 15.00,
         # "1988-01-01", 4
         # )
-        # delete_book(conn, 3)
+        # delete_book(conn, 5)
         # update_copies(conn, 2, 8)
         # delete_member(conn, 4)
         book_title = get_book_titles(conn)
