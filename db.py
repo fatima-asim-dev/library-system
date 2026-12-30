@@ -165,6 +165,48 @@ def borrow_book(conn, member_id, book_id, due_date):
         print("Unable to complete the borrowing operation.")
 
 
+def return_book(conn, loan_id):
+    try:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT book_id, return_date
+                    FROM loans
+                    WHERE loan_id = %s
+                    FOR UPDATE;
+                    """,
+                    (loan_id,)
+                )
+                result = cur.fetchone()
+                if result is None:
+                    print("Loan not found.")
+                    return
+                if result[1] is not None:
+                    print("This book has already been returned.")
+                    return
+                book_id = result[0]
+                cur.execute(
+                    """
+                    UPDATE loans
+                    SET return_date = CURRENT_DATE
+                    WHERE loan_id = %s;
+                    """,
+                    (loan_id,)
+                )
+                cur.execute(
+                    """
+                    UPDATE books
+                    SET copies = copies + 1
+                    WHERE book_id = %s;
+                    """,
+                    (book_id,)
+                )
+        print("Book returned successfully.")
+    except psycopg.Error as e:
+        print(f"Database error: {e}")
+
+
 def main():
     with psycopg.connect(
         dbname="library_db",
@@ -178,7 +220,8 @@ def main():
         # update_copies(conn, 2, 8)
         # delete_member(conn, 4)
         # borrow_book(conn, 3, 2, "2027-01-15")
-        borrow_book(conn, 999, 2, "2027-01-15")
+        # borrow_book(conn, 999, 2, "2027-01-15")
+        # return_book(conn, 999)
         book_title = get_book_titles(conn)
         print("Book titles:")
         for book in book_title:
