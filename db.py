@@ -205,28 +205,3 @@ def return_book(conn, loan_id):
         print("Book returned successfully.")
     except psycopg.Error as e:
         print(f"Database error: {e}")
-
-
-def main():
-    with psycopg.connect(
-        dbname="library_db",
-        user="fatimaasim"
-    ) as conn:
-        # add_book(
-        #     conn, "The Alchemist", "Paulo Coelho", 15.00,
-        # "1988-01-01", 4
-        # )
-        # delete_book(conn, 5)
-        # update_copies(conn, 2, 8)
-        # delete_member(conn, 4)
-        # borrow_book(conn, 3, 2, "2027-01-15")
-        # borrow_book(conn, 999, 2, "2027-01-15")
-        # return_book(conn, 999)
-        book_title = get_book_titles(conn)
-        print("Book titles:")
-        for book in book_title:
-            print(f"ID: {book[0]} | Title: {book[1]}")
-
-
-if __name__ == "__main__":
-    main()
