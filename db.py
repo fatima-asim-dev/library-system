@@ -20,6 +20,18 @@ def add_book(conn, title, author, price, publication_date, copies):
         conn.commit()
 
 
+def get_copies(conn, book_id):
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT copies FROM books WHERE book_id = %s;",
+            (book_id,)
+        )
+        result = cur.fetchone()
+        if result is None:
+            return None
+        return result[0]
+
+
 def update_copies(conn, book_id, copies):
     with conn.cursor() as cur:
         cur.execute(
@@ -44,7 +56,6 @@ def delete_book(conn, book_id):
     except psycopg.errors.ForeignKeyViolation:
         conn.rollback()
         print("Can't delete this book as it is borrowed by some member.")
-
 
 
 def get_members(conn):
@@ -111,6 +122,49 @@ def delete_member(conn, member_id):
         print("Cannot delete this member as they have existing loan records.")
 
 
+def borrow_book(conn, member_id, book_id, due_date):
+    try:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                copies = get_copies(conn, book_id)
+
+                if copies is None:
+                    print(f"Book with ID {book_id} does not exist.")
+                    return
+
+                if copies == 0:
+                    print("Sorry, this book is currently out of stock.")
+                    return
+                cur.execute(
+                    "SELECT 1 FROM members WHERE member_id = %s;",
+                    (member_id,)
+                )
+                if cur.fetchone() is None:
+                    print(f"Member with ID {member_id} does not exist.")
+                    return
+                cur.execute(
+                    """
+                    UPDATE books
+                    SET copies = copies - 1
+                    WHERE book_id = %s AND copies > 0;
+                    """,
+                    (book_id,)
+                )
+                if cur.rowcount == 0:
+                    print("Sorry, this book is currently out of stock.")
+                    return
+                cur.execute(
+                    """
+                    INSERT INTO loans (member_id, book_id, due_date)
+                    VALUES(%s, %s, %s);
+                    """,
+                    (member_id, book_id, due_date)
+                )
+        print("Book borrowed successfully.")
+    except psycopg.errors.ForeignKeyViolation:
+        print("Unable to complete the borrowing operation.")
+
+
 def main():
     with psycopg.connect(
         dbname="library_db",
@@ -123,6 +177,8 @@ def main():
         # delete_book(conn, 5)
         # update_copies(conn, 2, 8)
         # delete_member(conn, 4)
+        # borrow_book(conn, 3, 2, "2027-01-15")
+        borrow_book(conn, 999, 2, "2027-01-15")
         book_title = get_book_titles(conn)
         print("Book titles:")
         for book in book_title:
