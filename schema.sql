@@ -7,7 +7,8 @@ CREATE TABLE books (
     book_id SERIAL PRIMARY KEY,
     title VARCHAR(150) NOT NULL,
     author VARCHAR(150) NOT NULL,
-    price DECIMAL(10, 2) CHECK (price > 0),
+    price DECIMAL(10, 2) NOT NULL
+    CHECK (price >= 0 AND price <> 'NaN'::numeric),
     publication_date DATE,
     copies INTEGER NOT NULL CHECK (copies >= 0)
 );

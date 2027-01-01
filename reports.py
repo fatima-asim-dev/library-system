@@ -40,4 +40,6 @@ def get_overdue_loans(conn):
             ORDER BY l.due_date;
             """
         )
-        return cur.fetchall()
+        result = cur.fetchall()
+    conn.commit()
+    return result

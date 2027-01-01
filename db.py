@@ -42,20 +42,14 @@ def update_copies(conn, book_id, copies):
 
 
 def delete_book(conn, book_id):
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "DELETE FROM books WHERE book_id = %s;",
-                (book_id,)
-            )
-            if cur.rowcount == 0:
-                print("Book not found.")
-                return
-            conn.commit()
-            print("Book deleted successfully.")
-    except psycopg.errors.ForeignKeyViolation:
-        conn.rollback()
-        print("Can't delete this book as it is borrowed by some member.")
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM books WHERE book_id = %s;",
+            (book_id,)
+        )
+        deleted = cur.rowcount > 0
+        conn.commit()
+        return deleted
 
 
 def get_members(conn):
@@ -84,7 +78,9 @@ def update_member_name(conn, member_id, name):
             "UPDATE members SET name = %s WHERE member_id = %s;",
             (name, member_id)
         )
+        updated = cur.rowcount > 0
         conn.commit()
+        return updated
 
 
 def update_member_email(conn, member_id, email):
@@ -93,7 +89,9 @@ def update_member_email(conn, member_id, email):
             "UPDATE members SET email = %s WHERE member_id = %s;",
             (email, member_id)
         )
+        updated = cur.rowcount > 0
         conn.commit()
+        return updated
 
 
 def update_member_phone(conn, member_id, phone):
@@ -102,90 +100,102 @@ def update_member_phone(conn, member_id, phone):
             "UPDATE members SET phone = %s WHERE member_id = %s;",
             (phone, member_id)
         )
+        updated = cur.rowcount > 0
         conn.commit()
+        return updated
 
 
 def delete_member(conn, member_id):
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "DELETE FROM members WHERE member_id = %s;",
-                (member_id,)
-            )
-            if cur.rowcount == 0:
-                print("Member not found.")
-                return
-            conn.commit()
-            print("Member deleted successfully.")
-    except psycopg.errors.ForeignKeyViolation:
-        conn.rollback()
-        print("Cannot delete this member as they have existing loan records.")
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM members WHERE member_id = %s;",
+            (member_id,)
+        )
+        deleted = cur.rowcount > 0
+        conn.commit()
+        return deleted
 
 
 def borrow_book(conn, member_id, book_id, due_date):
     try:
-        with conn.transaction():
-            with conn.cursor() as cur:
-                copies = get_copies(conn, book_id)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT 1 FROM members WHERE member_id = %s;",
+                (member_id,)
+            )
 
-                if copies is None:
-                    print(f"Book with ID {book_id} does not exist.")
-                    return
-
-                if copies == 0:
-                    print("Sorry, this book is currently out of stock.")
-                    return
-                cur.execute(
-                    "SELECT 1 FROM members WHERE member_id = %s;",
-                    (member_id,)
-                )
-                if cur.fetchone() is None:
-                    print(f"Member with ID {member_id} does not exist.")
-                    return
+            if cur.fetchone() is None:
+                status = "member_not_found"
+            else:
                 cur.execute(
                     """
-                    UPDATE books
-                    SET copies = copies - 1
-                    WHERE book_id = %s AND copies > 0;
+                    SELECT copies
+                    FROM books
+                    WHERE book_id = %s
+                    FOR UPDATE;
                     """,
                     (book_id,)
                 )
-                if cur.rowcount == 0:
-                    print("Sorry, this book is currently out of stock.")
-                    return
-                cur.execute(
-                    """
-                    INSERT INTO loans (member_id, book_id, due_date)
-                    VALUES(%s, %s, %s);
-                    """,
-                    (member_id, book_id, due_date)
-                )
-        print("Book borrowed successfully.")
-    except psycopg.errors.ForeignKeyViolation:
-        print("Unable to complete the borrowing operation.")
+                result = cur.fetchone()
+
+                if result is None:
+                    status = "book_not_found"
+                elif result[0] == 0:
+                    status = "out_of_stock"
+                else:
+                    cur.execute(
+                        """
+                        UPDATE books
+                        SET copies = copies - 1
+                        WHERE book_id = %s AND copies > 0;
+                        """,
+                        (book_id,)
+                    )
+
+                    if cur.rowcount == 0:
+                        status = "out_of_stock"
+                    else:
+                        cur.execute(
+                            """
+                            INSERT INTO loans
+                            (member_id, book_id, due_date)
+                            VALUES (%s, %s, %s);
+                            """,
+                            (member_id, book_id, due_date)
+                        )
+                        status = "success"
+
+        conn.commit()
+        return status
+
+    except psycopg.Error:
+        conn.rollback()
+        raise
 
 
 def return_book(conn, loan_id):
     try:
-        with conn.transaction():
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT book_id, return_date
-                    FROM loans
-                    WHERE loan_id = %s
-                    FOR UPDATE;
-                    """,
-                    (loan_id,)
-                )
-                result = cur.fetchone()
-                if result is None:
-                    print("Loan not found.")
-                    return
-                if result[1] is not None:
-                    print("This book has already been returned.")
-                    return
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT book_id, return_date
+                FROM loans
+                WHERE loan_id = %s
+                FOR UPDATE;
+                """,
+                (loan_id,)
+            )
+            result = cur.fetchone()
+
+            if result is None:
+                status = "loan_not_found"
+
+            elif result[1] is not None:
+                status = "already_returned"
+
+            else:
                 book_id = result[0]
+
                 cur.execute(
                     """
                     UPDATE loans
@@ -194,6 +204,7 @@ def return_book(conn, loan_id):
                     """,
                     (loan_id,)
                 )
+
                 cur.execute(
                     """
                     UPDATE books
@@ -202,6 +213,12 @@ def return_book(conn, loan_id):
                     """,
                     (book_id,)
                 )
-        print("Book returned successfully.")
-    except psycopg.Error as e:
-        print(f"Database error: {e}")
+
+                status = "success"
+
+        conn.commit()
+        return status
+
+    except psycopg.Error:
+        conn.rollback()
+        raise
